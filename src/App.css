@@ -1,0 +1,185 @@
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  font-family: 'Segoe UI', sans-serif;
+}
+
+/* App Layout */
+.app {
+  display: flex;
+  height: 100vh;
+  background: #1e1e1e;
+  color: white;
+}
+
+/* Sidebar */
+.sidebar {
+  width: 60px;
+  background: #252526;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 20px;
+  gap: 25px;
+  cursor: pointer;
+}
+
+.sidebar div {
+  opacity: 0.6;
+  transition: 0.2s;
+}
+
+.sidebar div:hover {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+/* Main */
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Toolbar */
+.toolbar {
+  height: 50px;
+  background: #2d2d2d;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 15px;
+  border-bottom: 1px solid #333;
+}
+
+.file-tab {
+  background: #1e1e1e;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Run Button */
+.run-btn {
+  background: #2f6fed;
+  border: none;
+  padding: 6px 14px;
+  color: white;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.run-btn:hover {
+  background: #1d4ed8;
+}
+
+/* Toggle */
+.toggle {
+  position: relative;
+  width: 40px;
+  height: 20px;
+}
+
+.toggle input {
+  display: none;
+}
+
+.toggle span {
+  position: absolute;
+  background: #555;
+  border-radius: 20px;
+  inset: 0;
+  cursor: pointer;
+  transition: 0.3s;
+}
+
+.toggle span:before {
+  content: "";
+  position: absolute;
+  height: 16px;
+  width: 16px;
+  left: 2px;
+  top: 2px;
+  background: white;
+  border-radius: 50%;
+  transition: 0.3s;
+}
+
+.toggle input:checked + span {
+  background: #2f6fed;
+}
+
+.toggle input:checked + span:before {
+  transform: translateX(20px);
+}
+
+/* Editor + Output */
+.editor-output {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.editor {
+  width: 70%;
+  height: 100%;
+}
+
+.output {
+  width: 30%;
+  background: #1b1b1b;
+  border-left: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+}
+
+.output-header {
+  padding: 10px;
+  border-bottom: 1px solid #333;
+  font-weight: 500;
+}
+
+.output pre {
+  flex: 1;
+  padding: 15px;
+  margin: 0;
+  overflow-y: auto;
+  background: #111;
+  white-space: pre-wrap;
+}
+
+/* Light Mode */
+body.light {
+  background: white;
+  color: black;
+}
+
+body.light .app {
+  background: white;
+}
+
+body.light .sidebar {
+  background: #f0f0f0;
+}
+
+body.light .toolbar {
+  background: #e5e5e5;
+}
+
+body.light .output {
+  background: #f5f5f5;
+}
+
+body.light .output pre {
+  background: #eaeaea;
+}
+
+body.light .file-tab {
+  background: #ffffff;
+}
