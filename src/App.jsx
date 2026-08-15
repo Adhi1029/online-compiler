@@ -1,142 +1,373 @@
-import { useState } from "react";
-import axios from "axios";
-import Editor from "@monaco-editor/react";
-import "./index.css";
+import { useState, useEffect, useRef, useCallback } from 'react';
+import axios from 'axios';
+import './index.css';
 
-function App() {
-  const [language, setLanguage] = useState("cpp");
-  const [theme, setTheme] = useState("vs-dark");
-  const [code, setCode] = useState(getTemplate("cpp"));
-  const [output, setOutput] = useState("");
-  const [loading, setLoading] = useState(false);
+import LineSidebar from './components/LineSidebar';
+import EditorPanel from './components/EditorPanel';
+import OutputPanel from './components/OutputPanel';
+import Topbar from './components/Topbar';
+import StatusBar from './components/StatusBar';
 
-  const languageMap = {
-    python: 71,
-    c: 50,
-    cpp: 54,
-    java: 62,
-    javascript: 63,
-  };
+// ── Language configuration ─────────────────────────────────────────
+const LANG_META = {
+  python: {
+    label: 'Python',
+    ext: 'py',
+    judge0Id: 71,
+    icon: '🐍',
+    monacoId: 'python',
+  },
+  c: {
+    label: 'C',
+    ext: 'c',
+    judge0Id: 50,
+    icon: '🔵',
+    monacoId: 'c',
+  },
+  cpp: {
+    label: 'C++',
+    ext: 'cpp',
+    judge0Id: 54,
+    icon: '⚙️',
+    monacoId: 'cpp',
+  },
+  java: {
+    label: 'Java',
+    ext: 'java',
+    judge0Id: 62,
+    icon: '☕',
+    monacoId: 'java',
+  },
+  javascript: {
+    label: 'JavaScript',
+    ext: 'js',
+    judge0Id: 63,
+    icon: '🟨',
+    monacoId: 'javascript',
+  },
+  typescript: {
+    label: 'TypeScript',
+    ext: 'ts',
+    judge0Id: 74,
+    icon: '🔷',
+    monacoId: 'typescript',
+  },
+  rust: {
+    label: 'Rust',
+    ext: 'rs',
+    judge0Id: 73,
+    icon: '🦀',
+    monacoId: 'rust',
+  },
+  go: {
+    label: 'Go',
+    ext: 'go',
+    judge0Id: 60,
+    icon: '🐹',
+    monacoId: 'go',
+  },
+};
 
-  function getTemplate(lang) {
-    switch (lang) {
-      case "cpp":
-        return `#include <iostream>
-using namespace std;
+const LANGUAGES = Object.keys(LANG_META);
+
+// ── Code Templates ──────────────────────────────────────────────────
+const TEMPLATES = {
+  python: `# Python — Hello World
+def greet(name: str) -> str:
+    return f"Hello, {name}!"
+
+if __name__ == "__main__":
+    message = greet("World")
+    print(message)
+`,
+
+  c: `// C — Hello World
+#include <stdio.h>
+#include <string.h>
 
 int main() {
-    cout << "Hello World";
+    char name[] = "World";
+    printf("Hello, %s!\\n", name);
     return 0;
-}`;
-      case "python":
-        return `print("Hello World")`;
-      case "c":
-        return `#include <stdio.h>
+}
+`,
+
+  cpp: `// C++ — Hello World
+#include <iostream>
+#include <string>
 
 int main() {
-    printf("Hello World");
+    std::string name = "World";
+    std::cout << "Hello, " << name << "!" << std::endl;
     return 0;
-}`;
-      case "java":
-        return `public class Main {
+}
+`,
+
+  java: `// Java — Hello World
+public class Main {
     public static void main(String[] args) {
-        System.out.println("Hello World");
+        String name = "World";
+        System.out.println("Hello, " + name + "!");
     }
-}`;
-      case "javascript":
-        return `console.log("Hello World");`;
-      default:
-        return "";
-    }
-  }
+}
+`,
 
-  const changeLanguage = (lang) => {
+  javascript: `// JavaScript — Hello World
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+
+const message = greet("World");
+console.log(message);
+`,
+
+  typescript: `// TypeScript — Hello World
+function greet(name: string): string {
+  return \`Hello, \${name}!\`;
+}
+
+const message: string = greet("World");
+console.log(message);
+`,
+
+  rust: `// Rust — Hello World
+fn greet(name: &str) -> String {
+    format!("Hello, {}!", name)
+}
+
+fn main() {
+    let message = greet("World");
+    println!("{}", message);
+}
+`,
+
+  go: `// Go — Hello World
+package main
+
+import "fmt"
+
+func greet(name string) string {
+    return fmt.Sprintf("Hello, %s!", name)
+}
+
+func main() {
+    message := greet("World")
+    fmt.Println(message)
+}
+`,
+};
+
+// ── Sidebar items ───────────────────────────────────────────────────
+const SIDEBAR_ITEMS = LANGUAGES.map(lang => ({
+  label: LANG_META[lang].label,
+  icon: LANG_META[lang].icon,
+}));
+
+// ── App ─────────────────────────────────────────────────────────────
+function App() {
+  const [language, setLanguage]   = useState('cpp');
+  const [langIndex, setLangIndex] = useState(2); // cpp is index 2
+  const [theme, setTheme]         = useState('vs-dark');
+  const [isDark, setIsDark]       = useState(true);
+  const [code, setCode]           = useState(TEMPLATES['cpp']);
+  const [output, setOutput]       = useState('');
+  const [stderr, setStderr]       = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [stdin, setStdin]         = useState('');
+  const [cursor, setCursor]       = useState({ line: 1, col: 1 });
+  const [metrics, setMetrics]     = useState({
+    time: null,
+    memory: null,
+    exitCode: null,
+    status: null,
+  });
+
+  const abortRef = useRef(null);
+
+  // ── Language switch ───────────────────────────────────────────────
+  const changeLanguage = useCallback((index, label) => {
+    const lang = LANGUAGES[index];
+    if (!lang) return;
     setLanguage(lang);
-    setCode(getTemplate(lang));
-  };
+    setLangIndex(index);
+    setCode(TEMPLATES[lang]);
+    setOutput('');
+    setStderr('');
+    setMetrics({ time: null, memory: null, exitCode: null, status: null });
+  }, []);
 
-  const toggleTheme = () => {
-    const isLight = document.body.classList.toggle("light");
-    setTheme(isLight ? "light" : "vs-dark");
-  };
+  // ── Theme toggle ──────────────────────────────────────────────────
+  const toggleTheme = useCallback(() => {
+    setIsDark(d => {
+      const next = !d;
+      document.body.classList.toggle('light', !next);
+      setTheme(next ? 'vs-dark' : 'light');
+      return next;
+    });
+  }, []);
 
-  const runCode = async () => {
+  // ── Run code ──────────────────────────────────────────────────────
+  const runCode = useCallback(async () => {
+    if (loading) return;
     setLoading(true);
-    setOutput("Running...");
+    setOutput('');
+    setStderr('');
+    setMetrics({ time: null, memory: null, exitCode: null, status: null });
+
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
+      const meta = LANG_META[language];
       const res = await axios.post(
-        "https://ce.judge0.com/submissions?base64_encoded=false&wait=true",
+        'https://ce.judge0.com/submissions?base64_encoded=false&wait=true',
         {
           source_code: code,
-          language_id: languageMap[language],
+          language_id: meta.judge0Id,
+          stdin: stdin || '',
+        },
+        {
+          signal: controller.signal,
+          timeout: 30000,
         }
       );
 
-      setOutput(
-        res.data.stdout ||
-        res.data.stderr ||
-        res.data.compile_output ||
-        "No Output"
-      );
-    } catch {
-      setOutput("Execution failed.");
+      const d = res.data;
+      setOutput(d.stdout || (d.compile_output && !d.stderr ? d.compile_output : '') || '');
+      setStderr(d.stderr || d.compile_output || '');
+      setMetrics({
+        time:     d.time     ?? null,
+        memory:   d.memory   ?? null,
+        exitCode: d.exit_code ?? (d.status?.id === 3 ? 0 : d.status?.id ?? null),
+        status:   d.status?.description ?? 'Unknown',
+      });
+    } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+        setOutput('');
+        setStderr('Execution cancelled.');
+      } else {
+        setStderr('Execution failed: ' + (err.message || 'Network error'));
+      }
+    } finally {
+      setLoading(false);
+      abortRef.current = null;
     }
+  }, [loading, language, code, stdin]);
 
-    setLoading(false);
-  };
+  // Stop / cancel execution
+  const stopExecution = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
 
+  // ── Ctrl+Enter global listener ────────────────────────────────────
+  useEffect(() => {
+    const handler = () => runCode();
+    window.addEventListener('compiler:run', handler);
+    return () => window.removeEventListener('compiler:run', handler);
+  }, [runCode]);
+
+  // Also catch native Ctrl+Enter when focus is outside editor
+  useEffect(() => {
+    const handler = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runCode();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [runCode]);
+
+  // ── Loading bar ───────────────────────────────────────────────────
   return (
     <div className="app">
+      {loading && <div className="loading-bar" />}
 
-      {/* Sidebar */}
-      <div className="sidebar">
-        <div onClick={() => changeLanguage("python")}>🐍</div>
-        <div onClick={() => changeLanguage("c")}>C</div>
-        <div onClick={() => changeLanguage("cpp")}>C++</div>
-        <div onClick={() => changeLanguage("java")}>☕</div>
-        <div onClick={() => changeLanguage("javascript")}>JS</div>
-      </div>
+      {/* Topbar */}
+      <Topbar
+        language={language}
+        loading={loading}
+        onRun={runCode}
+        onStop={stopExecution}
+        onThemeToggle={toggleTheme}
+        isDark={isDark}
+        LANG_META={LANG_META}
+      />
 
-      {/* Main Area */}
-      <div className="main">
+      {/* Body */}
+      <div className="app-body">
 
-        {/* Toolbar */}
-        <div className="toolbar">
-          <div className="file-tab">main.{language}</div>
-
-          <div className="toolbar-right">
-            <label className="toggle">
-              <input type="checkbox" onChange={toggleTheme} />
-              <span></span>
-            </label>
-
-            <button className="run-btn" onClick={runCode}>
-              Run
-            </button>
+        {/* Language Sidebar */}
+        <div className="language-sidebar">
+          <div className="sidebar-header">
+            <span className="sidebar-header-dot" />
+            Languages
           </div>
-        </div>
-
-        {/* Editor + Output */}
-        <div className="editor-output">
-
-          <div className="editor">
-            <Editor
-              height="100%"
-              language={language}
-              value={code}
-              theme={theme}
-              onChange={(val) => setCode(val)}
+          <div className="sidebar-content">
+            <LineSidebar
+              items={SIDEBAR_ITEMS}
+              accentColor="#A855F7"
+              textColor="#8b92b3"
+              markerColor="#4a4a6a"
+              showIndex={true}
+              showMarker={true}
+              proximityRadius={110}
+              maxShift={28}
+              falloff="smooth"
+              markerLength={52}
+              markerGap={4}
+              tickScale={0.5}
+              scaleTick={true}
+              itemGap={18}
+              fontSize={0.92}
+              smoothing={90}
+              defaultActive={langIndex}
+              onItemClick={changeLanguage}
             />
           </div>
+        </div>
 
-          <div className="output">
-            <div className="output-header">Output</div>
-            <pre>{loading ? "Executing..." : output}</pre>
+        {/* Main Editor Area */}
+        <div className="main">
+          <div className="editor-output">
+
+            {/* Editor */}
+            <div className="editor-pane">
+              <div className="editor-pane-header">
+                <div className="editor-tab">
+                  <span className="editor-tab-circle" />
+                  main.{LANG_META[language]?.ext}
+                </div>
+              </div>
+              <EditorPanel
+                language={LANG_META[language]?.monacoId}
+                theme={theme}
+                code={code}
+                setCode={setCode}
+                onCursorChange={setCursor}
+              />
+            </div>
+
+            {/* Output */}
+            <OutputPanel
+              output={output}
+              stderr={stderr}
+              loading={loading}
+              metrics={metrics}
+              stdin={stdin}
+              setStdin={setStdin}
+            />
+
           </div>
-
         </div>
       </div>
+
+      {/* Status Bar */}
+      <StatusBar
+        language={language}
+        cursor={cursor}
+        LANG_META={LANG_META}
+      />
     </div>
   );
 }
